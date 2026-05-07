@@ -1,0 +1,7 @@
+.idea
+.git
+vendor
+*.test
+*.out
+Dockerfile
+.dockerignore
