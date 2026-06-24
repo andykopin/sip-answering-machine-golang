@@ -24,11 +24,13 @@ func (m *mockInviteCache) ReadInvite(_ *sip.Request, _ sip.ServerTransaction) (d
 }
 
 type mockStrategy struct {
-	establishOffer  *sdp.SessionDescription
-	establishErr    error
-	negotiateAnswer []byte
-	negotiateErr    error
-	handleCalled    chan struct{}
+	establishOffer   *sdp.SessionDescription
+	establishErr     error
+	negotiateAnswer  []byte
+	negotiateCodec   media.Codec
+	negotiateRTPAddr string
+	negotiateErr     error
+	handleCalled     chan struct{}
 }
 
 func newMockStrategy() *mockStrategy {
@@ -39,11 +41,11 @@ func (m *mockStrategy) Establish(_ *sip.Request, _ dialogSession) (*sdp.SessionD
 	return m.establishOffer, m.establishErr
 }
 
-func (m *mockStrategy) Negotiate(_ *sdp.SessionDescription) ([]byte, error) {
-	return m.negotiateAnswer, m.negotiateErr
+func (m *mockStrategy) Negotiate(_ *sdp.SessionDescription) ([]byte, media.Codec, string, error) {
+	return m.negotiateAnswer, m.negotiateCodec, m.negotiateRTPAddr, m.negotiateErr
 }
 
-func (m *mockStrategy) Handle(_ context.Context, _ dialogSession) {
+func (m *mockStrategy) Handle(_ context.Context, _ dialogSession, _ string, _ media.Codec) {
 	m.handleCalled <- struct{}{}
 }
 

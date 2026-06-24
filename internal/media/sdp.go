@@ -2,6 +2,7 @@ package media
 
 import (
 	"errors"
+	"fmt"
 	"log"
 
 	"github.com/pion/sdp/v3"
@@ -65,6 +66,28 @@ func LogOffer(offer *sdp.SessionDescription) {
 			log.Printf("    a=%s:%s", a.Key, a.Value)
 		}
 	}
+}
+
+// ExtractRTPAddr extracts the RTP connection address (host:port) for the audio
+// media from the SDP offer. Media-level connection info takes precedence over
+// session-level. Returns an error if no audio media is found or no address is present.
+func ExtractRTPAddr(offer *sdp.SessionDescription) (string, error) {
+	for _, m := range offer.MediaDescriptions {
+		if m.MediaName.Media != "audio" {
+			continue
+		}
+		host := ""
+		if m.ConnectionInformation != nil {
+			host = m.ConnectionInformation.Address.Address
+		} else if offer.ConnectionInformation != nil {
+			host = offer.ConnectionInformation.Address.Address
+		}
+		if host == "" {
+			return "", errors.New("no connection address in SDP offer")
+		}
+		return fmt.Sprintf("%s:%d", host, m.MediaName.Port.Value), nil
+	}
+	return "", errors.New("no audio media in SDP offer")
 }
 
 // BuildAnswer generates an SDP answer using the given codec (pt, rtpmap).
