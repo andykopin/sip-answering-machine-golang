@@ -46,7 +46,7 @@ func newInviteHandler(cache inviteDialogCache, strategy InviteStrategy) func(*si
 			return
 		}
 
-		answer, err := strategy.Negotiate(offer)
+		answer, codec, rtpAddr, err := strategy.Negotiate(offer)
 		if err != nil {
 			log.Printf("Negotiate failed: %v", err)
 			if errors.Is(err, media.ErrNoSupportedCodec) {
@@ -63,6 +63,6 @@ func newInviteHandler(cache inviteDialogCache, strategy InviteStrategy) func(*si
 			return
 		}
 
-		go strategy.Handle(context.Background(), session)
+		go strategy.Handle(context.Background(), session, rtpAddr, codec)
 	}
 }

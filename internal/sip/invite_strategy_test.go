@@ -89,7 +89,7 @@ a=rtpmap:18 G729/8000
 // ────────────────────────────────────────────────
 
 func TestEstablish_EmptyBody(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	sess := &mockSession{}
 
 	_, err := s.Establish(newInviteRequest(nil), sess)
@@ -103,7 +103,7 @@ func TestEstablish_EmptyBody(t *testing.T) {
 }
 
 func TestEstablish_InvalidSDP(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	sess := &mockSession{}
 
 	_, err := s.Establish(newInviteRequest([]byte("not valid sdp")), sess)
@@ -117,7 +117,7 @@ func TestEstablish_InvalidSDP(t *testing.T) {
 }
 
 func TestEstablish_ValidSDP_SendsProvisionals(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	sess := &mockSession{}
 
 	offer, err := s.Establish(newInviteRequest(validSDP), sess)
@@ -140,7 +140,7 @@ func TestEstablish_ValidSDP_SendsProvisionals(t *testing.T) {
 }
 
 func TestEstablish_TryingFails(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	sess := &mockSession{respondErr: errors.New("send error")}
 
 	_, err := s.Establish(newInviteRequest(validSDP), sess)
@@ -151,7 +151,7 @@ func TestEstablish_TryingFails(t *testing.T) {
 }
 
 func TestEstablish_RingingFails(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	callCount := 0
 	sess := &mockSession{}
 	// Override: succeed on Trying (100), fail on Ringing (180).
@@ -168,7 +168,7 @@ func TestEstablish_RingingFails(t *testing.T) {
 }
 
 func TestEstablish_SessionProgressFails(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	custom := &respondOnNthMock{failOn: 3}
 
 	_, err := s.Establish(newInviteRequest(validSDP), custom)
@@ -205,10 +205,10 @@ func (m *respondOnNthMock) Context() context.Context    { return context.Backgro
 // ────────────────────────────────────────────────
 
 func TestNegotiate_PCMU(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	offer, _ := media.ParseOffer(validSDP)
 
-	answer, err := s.Negotiate(offer)
+	answer, codec, rtpAddr, err := s.Negotiate(offer)
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -219,13 +219,19 @@ func TestNegotiate_PCMU(t *testing.T) {
 	if strings.Contains(string(answer), "PCMA") {
 		t.Error("unexpected PCMA in answer when PCMU is available")
 	}
+	if codec != media.CodecPCMU {
+		t.Errorf("expected codec PCMU, got %s", codec)
+	}
+	if rtpAddr == "" {
+		t.Error("expected non-empty rtpAddr")
+	}
 }
 
 func TestNegotiate_PCMA(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	offer, _ := media.ParseOffer(pcmaOnlySDP)
 
-	answer, err := s.Negotiate(offer)
+	answer, codec, _, err := s.Negotiate(offer)
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -233,13 +239,16 @@ func TestNegotiate_PCMA(t *testing.T) {
 	if !strings.Contains(string(answer), "PCMA/8000") {
 		t.Error("expected PCMA/8000 in answer")
 	}
+	if codec != media.CodecPCMA {
+		t.Errorf("expected codec PCMA, got %s", codec)
+	}
 }
 
 func TestNegotiate_NoSupportedCodec(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	offer, _ := media.ParseOffer(unsupportedSDP)
 
-	_, err := s.Negotiate(offer)
+	_, _, _, err := s.Negotiate(offer)
 
 	if !errors.Is(err, media.ErrNoSupportedCodec) {
 		t.Errorf("expected ErrNoSupportedCodec, got %v", err)
@@ -247,10 +256,10 @@ func TestNegotiate_NoSupportedCodec(t *testing.T) {
 }
 
 func TestNegotiate_NilOffer(t *testing.T) {
-	s := NewAnsweringMachineStrategy(30 * time.Second)
+	s := NewAnsweringMachineStrategy(30*time.Second, nil)
 	offer := &sdp.SessionDescription{} // empty, no media descriptions
 
-	_, err := s.Negotiate(offer)
+	_, _, _, err := s.Negotiate(offer)
 
 	if err == nil {
 		t.Fatal("expected error for offer with no media")
@@ -265,7 +274,7 @@ func TestHandle_SessionAlreadyEnded(t *testing.T) {
 	s := &AnsweringMachineStrategy{callDuration: 0}
 	sess := &mockSession{state: sip.DialogStateEnded}
 
-	s.Handle(context.Background(), sess)
+	s.Handle(context.Background(), sess, "127.0.0.1:20000", media.CodecPCMU)
 
 	if sess.byeCalled {
 		t.Error("expected BYE not to be sent when session already ended")
@@ -276,7 +285,7 @@ func TestHandle_SendsBYE(t *testing.T) {
 	s := &AnsweringMachineStrategy{callDuration: 0}
 	sess := &mockSession{state: sip.DialogStateConfirmed}
 
-	s.Handle(context.Background(), sess)
+	s.Handle(context.Background(), sess, "127.0.0.1:20000", media.CodecPCMU)
 
 	if !sess.byeCalled {
 		t.Error("expected BYE to be sent for active session")
@@ -291,7 +300,7 @@ func TestHandle_BYEError_NoPanic(t *testing.T) {
 	}
 
 	// Must not panic.
-	s.Handle(context.Background(), sess)
+	s.Handle(context.Background(), sess, "127.0.0.1:20000", media.CodecPCMU)
 }
 
 func TestHandle_EndsOnRemoteBYE(t *testing.T) {
@@ -304,7 +313,7 @@ func TestHandle_EndsOnRemoteBYE(t *testing.T) {
 		cancel()
 	}()
 
-	s.Handle(context.Background(), sess)
+	s.Handle(context.Background(), sess, "127.0.0.1:20000", media.CodecPCMU)
 
 	if sess.byeCalled {
 		t.Error("expected BYE not to be sent when remote hangs up first")
@@ -317,7 +326,7 @@ func TestHandle_RespectsCallDuration(t *testing.T) {
 	sess := &mockSession{state: sip.DialogStateConfirmed}
 
 	start := time.Now()
-	s.Handle(context.Background(), sess)
+	s.Handle(context.Background(), sess, "127.0.0.1:20000", media.CodecPCMU)
 	elapsed := time.Since(start)
 
 	if elapsed < duration {

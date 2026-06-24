@@ -209,6 +209,87 @@ func TestBuildAnswer_SendrecvPresent(t *testing.T) {
 	}
 }
 
+func TestSelectCodec_NonAudioMedia(t *testing.T) {
+	offer := &sdp.SessionDescription{
+		MediaDescriptions: []*sdp.MediaDescription{
+			{
+				MediaName: sdp.MediaName{
+					Media:   "video",
+					Formats: []string{"96"},
+				},
+			},
+		},
+	}
+	_, _, err := SelectCodec(offer)
+	if !errors.Is(err, ErrNoSupportedCodec) {
+		t.Errorf("expected ErrNoSupportedCodec for non-audio media, got %v", err)
+	}
+}
+
+func TestExtractRTPAddr_SessionLevel(t *testing.T) {
+	offer := makeOffer("192.168.1.50", []string{"0"})
+	addr, err := ExtractRTPAddr(offer)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if addr != "192.168.1.50:49170" {
+		t.Errorf("expected 192.168.1.50:49170, got %s", addr)
+	}
+}
+
+func TestExtractRTPAddr_MediaLevel(t *testing.T) {
+	offer := makeOffer("192.168.1.50", []string{"0"})
+	offer.MediaDescriptions[0].ConnectionInformation = &sdp.ConnectionInformation{
+		NetworkType: "IN",
+		AddressType: "IP4",
+		Address:     &sdp.Address{Address: "10.0.0.1"},
+	}
+	addr, err := ExtractRTPAddr(offer)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if addr != "10.0.0.1:49170" {
+		t.Errorf("expected 10.0.0.1:49170 (media-level), got %s", addr)
+	}
+}
+
+func TestExtractRTPAddr_NoAudioMedia(t *testing.T) {
+	offer := &sdp.SessionDescription{
+		MediaDescriptions: []*sdp.MediaDescription{
+			{
+				MediaName: sdp.MediaName{
+					Media:   "video",
+					Formats: []string{"96"},
+				},
+			},
+		},
+	}
+	_, err := ExtractRTPAddr(offer)
+	if err == nil {
+		t.Fatal("expected error when no audio media")
+	}
+}
+
+func TestExtractRTPAddr_NoConnectionInfo(t *testing.T) {
+	offer := &sdp.SessionDescription{
+		ConnectionInformation: nil,
+		MediaDescriptions: []*sdp.MediaDescription{
+			{
+				MediaName: sdp.MediaName{
+					Media:   "audio",
+					Port:    sdp.RangedPort{Value: 5004},
+					Formats: []string{"0"},
+				},
+				ConnectionInformation: nil,
+			},
+		},
+	}
+	_, err := ExtractRTPAddr(offer)
+	if err == nil {
+		t.Fatal("expected error when no connection info present")
+	}
+}
+
 func TestLogOffer_NoConnectionInfo(t *testing.T) {
 	offer := &sdp.SessionDescription{
 		Version: 0,

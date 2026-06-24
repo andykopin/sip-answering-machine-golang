@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"strconv"
 	"time"
 
+	"github.com/andykopin/sip-answering-machine-golang/internal/media"
 	"github.com/emiago/sipgo"
 	"github.com/emiago/sipgo/sip"
 )
@@ -95,9 +97,23 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) registerHandlers() {
-	s.server.OnInvite(InviteHandler(s.dialogCache, NewAnsweringMachineStrategy(s.callDuration)))
+	payloads := loadPayloads(media.NewDefaultLoader())
+	s.server.OnInvite(InviteHandler(s.dialogCache, NewAnsweringMachineStrategy(s.callDuration, payloads)))
 	s.server.OnAck(AckHandler(s.dialogCache))
 	s.server.OnBye(ByeHandler(s.dialogCache))
 	s.server.OnOptions(OptionsHandler)
 	s.server.OnNoRoute(MethodNotImplementedHandler)
+}
+
+func loadPayloads(loader media.Loader) media.PayloadMap {
+	payloads := make(media.PayloadMap)
+	for _, codec := range []media.Codec{media.CodecPCMU, media.CodecPCMA} {
+		data, err := loader.Load(codec)
+		if err != nil {
+			log.Printf("Failed to load audio for codec %s: %v", codec, err)
+			continue
+		}
+		payloads[codec] = data
+	}
+	return payloads
 }
