@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"time"
 
@@ -10,14 +11,13 @@ import (
 )
 
 const (
-	frameSize          = 160 // 20ms @ 8000 Hz
-	frameSizeMs        = 20
-	ssrc        uint32 = 0xDEADBEEF
+	frameSize   = 160 // 20ms @ 8000 Hz
+	frameSizeMs = 20
 )
 
 // Stream sends audio data over RTP to a remote endpoint.
 type Stream interface {
-	// Run streams audio until ctx is cancelled, looping data indefinitely.
+	// Run streams audio until ctx is canceled, looping data indefinitely.
 	Run(ctx context.Context) error
 }
 
@@ -25,6 +25,7 @@ type Stream interface {
 type udpStream struct {
 	targetAddr  string
 	payloadType uint8
+	ssrc        uint32
 	data        []byte
 }
 
@@ -47,6 +48,7 @@ func NewUDPStream(targetAddr string, codec Codec, data []byte) Stream {
 	return &udpStream{
 		targetAddr:  targetAddr,
 		payloadType: codec.PayloadType(),
+		ssrc:        rand.Uint32(),
 		data:        data,
 	}
 }
@@ -59,10 +61,10 @@ func (s *udpStream) Run(ctx context.Context) error {
 	}
 	defer func() { _ = conn.Close() }()
 
-	return sendFrames(ctx, conn, s.payloadType, s.data)
+	return sendFrames(ctx, conn, s.payloadType, s.ssrc, s.data)
 }
 
-func sendFrames(ctx context.Context, conn net.Conn, payloadType uint8, data []byte) error {
+func sendFrames(ctx context.Context, conn net.Conn, payloadType uint8, ssrc uint32, data []byte) error {
 	if len(data) < frameSize {
 		return fmt.Errorf("audio data too short: %d bytes, need at least %d", len(data), frameSize)
 	}
